@@ -63,6 +63,20 @@ docker compose up -d --build
 docker compose logs -f gqproxy
 ```
 
+#### Prebuilt release image
+
+Stable releases publish a multi-arch image (`linux/amd64` + `linux/arm64`) and
+an installer bundle (`gq-proxy-docker-<tag>.tar.gz`) on the GitHub releases page:
+
+```bash
+docker pull ghcr.io/xdfkenny/gq-proxy:latest
+```
+
+Extract the release bundle and run `./install.sh`, or use the bundled
+`docker-compose.yml` with `GQPROXY_IMAGE=ghcr.io/xdfkenny/gq-proxy:<version>`.
+The bundle ships `config.docker.json`, `tools/discord_alerts.py`, `.env.example`
+and the compose file with the published ports already configured.
+
 The compose file starts the proxy plus the optional alert bridge, exposes
 ports 8720 (dashboard), 8721 (phone ingest), 38000 (native protocol) and
 8730/udp (phone discovery), and mounts `./config.docker.json` with the

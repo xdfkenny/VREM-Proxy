@@ -6,8 +6,10 @@ x-logging: &default-logging
 
 services:
   gqproxy:
+    # Prebuilt release image by default; `docker compose up --build` still
+    # builds the local Dockerfile when GQPROXY_IMAGE is set to gqproxy:local.
+    image: ${GQPROXY_IMAGE:-gqproxy:local}
     build: .
-    image: gqproxy:local
     container_name: gqproxy
     restart: unless-stopped
     working_dir: /app
@@ -36,7 +38,7 @@ services:
     logging: *default-logging
 
   alerts:
-    image: gqproxy:local
+    image: ${GQPROXY_IMAGE:-gqproxy:local}
     container_name: gqproxy-alerts
     restart: unless-stopped
     working_dir: /app
