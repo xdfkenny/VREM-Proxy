@@ -242,10 +242,25 @@ async def amain() -> None:
     import http.server
 
     class Handler(http.server.BaseHTTPRequestHandler):
+        def do_OPTIONS(self):
+            self.send_response(204)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.end_headers()
+
         def do_GET(self):
             status["requests"] += 1
             try:                                    # built first: a mistake in here is ours and gets reported
-                if self.path.startswith("/api/phone_events"):
+                if self.path.startswith("/__proxy_status"):
+                    body, kind = _api_status_json(), "json"
+                elif self.path.startswith("/__live_feed"):
+                    query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                    since = int(query.get("sinceRev", ["-1"])[0] or "-1")
+                    body, kind = json.dumps(_api_live_feed(since), default=str).encode("utf-8"), "json"
+                elif self.path.startswith("/__discover_proxy"):
+                    body, kind = json.dumps({"found": "127.0.0.1:8720", "reachable": True}).encode("utf-8"), "json"
+                elif self.path.startswith("/api/phone_events"):
                     body, kind = json.dumps({"records": phone.records()}, default=str).encode("utf-8"), "json"
                 elif self.path.startswith("/api/phone_trigger"):
                     query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
@@ -288,6 +303,8 @@ async def amain() -> None:
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json; charset=utf-8" if kind == "json"
                                  else "text/plain; charset=utf-8" if kind == "text" else "text/html; charset=utf-8")
+                if self.path.startswith("/__") or self.path.startswith("/api/"):
+                    self.send_header("Access-Control-Allow-Origin", "*")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
@@ -310,6 +327,56 @@ async def amain() -> None:
 
     def _api_status_json() -> bytes:
         return status_json(_api_status(), engine.archive.status_text())
+
+    def _api_live_feed(since_rev: int) -> dict:
+        """Browser/PWA equivalent of the Node Vite middleware's /__live_feed."""
+        snap = engine.snapshot or {}
+        stations = snap.get("stations") or []
+        ratio = snap.get("ratio")
+        event_mode = snap.get("event_mode")
+        displayable = snap.get("displayable")
+        now = int(snap.get("time_ms") or now_ms())
+        rev = now // 1000
+        clusters = []
+        for cluster in snap.get("clusters") or []:
+            clusters.append({
+                "uuid": str(cluster.uuid), "lat": float(cluster.anchor_lat),
+                "lon": float(cluster.anchor_lon), "level": int(cluster.level),
+                "updated_ms": now,
+            })
+        quakes = []
+        for eq in snap.get("earthquakes") or []:
+            info = engine.quake_info(eq)
+            quakes.append({
+                "uuid": str(info.get("uuid", "")), "lat": info.get("lat"), "lon": info.get("lon"),
+                "depth": info.get("depth"), "origin": info.get("origin"), "magnitude": info.get("magnitude"),
+                "region": info.get("region") or "", "revision": info.get("revision"),
+                "last_update": info.get("last_update"), "max_pga": info.get("max_pga") or 0.0,
+                "source": getattr(eq, "source", "local"),
+            })
+        active = 0
+        arr = []
+        if ratio is not None:
+            for station in stations:
+                idx = getattr(station, "index", None)
+                if idx is None or idx < 0 or idx >= len(ratio):
+                    continue
+                has = bool(displayable[idx]) if displayable is not None and idx < len(displayable) else bool(ratio[idx] > 0)
+                if has:
+                    active += 1
+                flags = (1 if event_mode is not None and event_mode[idx] else 0) | (2 if has else 0)
+                loc = f".{station.loc}" if station.loc else ""
+                arr.append([round(float(station.lon), 3), round(float(station.lat), 3),
+                            round(float(ratio[idx]) * 100) / 100, flags,
+                            f"{station.net}.{station.sta}{loc}"])
+        out = {
+            "connected": True, "host": "127.0.0.1", "port": 38000, "error": None,
+            "stations_rev": rev, "station_count": len(stations), "active_stations": active,
+            "clusters": clusters, "quakes": quakes,
+        }
+        if since_rev != rev:
+            out["stations"] = arr
+        return out
 
     def _api_status() -> dict:
         resident, commit = process_memory_mb()

@@ -6,4 +6,4 @@ RaspberryShake (AM) network into a single SeedLink endpoint on localhost,
 plus a GQ-style detection / magnitude engine and live dashboard.
 """
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"

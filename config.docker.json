@@ -432,6 +432,15 @@
   "phone": {
     "host": "0.0.0.0"
   },
+  "e3ws": {
+    "enabled": true,
+    "url": "http://eew:8799",
+    "min_magnitude": 3.0,
+    "max_wait_s": 8.0,
+    "pick_wait_s": 5.0,
+    "level": 1,
+    "timeout_s": 20.0
+  },
   "discovery": {
     "host": null
   }

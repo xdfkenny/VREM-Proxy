@@ -1,0 +1,25 @@
+[package]
+name = "vrem-eew"
+version = "1.0.0"
+edition = "2021"
+description = "VREM native single-station EEW service (E3WS-inspired physics) for VREM-Proxy"
+license = "MIT"
+
+[lib]
+name = "vrem_eew"
+path = "src/lib.rs"
+
+[[bin]]
+name = "vrem-eew"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

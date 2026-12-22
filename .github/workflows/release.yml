@@ -1,8 +1,9 @@
 name: Release
 
-# GQ-Proxy releases: verify the offline suite, publish the multi-arch image to
-# GHCR, smoke-test the published image, and attach the Docker installer bundle
-# to the GitHub release. Trigger with a `v*` tag or workflow_dispatch.
+# VREM-Proxy (GQ-Proxy) releases: verify the offline suite and the native Rust
+# EEW sidecar, publish the multi-arch image to GHCR, smoke-test the published
+# image, and attach the Docker installer bundle to the GitHub release.
+# Trigger with a `v*` tag or workflow_dispatch.
 
 on:
   push:
@@ -10,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to build (e.g. v1.0.0); must already exist"
+        description: "Release tag to build (e.g. v1.1.0); must already exist"
         required: true
         type: string
 
@@ -19,12 +20,12 @@ permissions:
   packages: write
 
 concurrency:
-  group: gq-proxy-release-${{ github.ref }}
+  group: vrem-proxy-release-${{ github.ref }}
   cancel-in-progress: false
 
 env:
   TAG: ${{ inputs.tag || github.ref_name }}
-  IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/gq-proxy
+  IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/vrem-proxy
 
 jobs:
   tests:
@@ -35,13 +36,19 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - name: Install dependencies
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "native/vrem_eew -> target"
+      - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-      - name: Build native accelerators
+      - name: Build native C accelerators
         run: python tools/build_native.py
-      - name: Run offline test suite
+      - name: Run native Rust EEW tests (incl. 72-case accuracy grid)
+        run: cargo test --manifest-path native/vrem_eew/Cargo.toml --locked -- --nocapture
+      - name: Run offline Python test suite
         shell: bash
         run: |
           set -euo pipefail
@@ -104,13 +111,14 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Pull published image and check import/version
+      - name: Pull published image and check Python + Rust sidecar
         env:
           VERSION: ${{ needs.image.outputs.version }}
         run: |
           docker pull "${IMAGE_NAME}:${VERSION}"
           docker run --rm --entrypoint python "${IMAGE_NAME}:${VERSION}" -c \
-            'import gqproxy, json; print("gqproxy", gqproxy.__version__)'
+            'import gqproxy; print("gqproxy", gqproxy.__version__)'
+          docker run --rm --entrypoint vrem-eew "${IMAGE_NAME}:${VERSION}" --version
 
   bundle:
     needs: [image, smoke]
@@ -128,11 +136,11 @@ jobs:
         run: |
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --draft \
-              --title "GQ-Proxy $TAG" \
-              --notes "GQ-Proxy $TAG — Docker image ghcr.io/xdfkenny/gq-proxy:${TAG#v} (linux/amd64 + linux/arm64) and installer bundle."
+              --title "VREM-Proxy $TAG" \
+              --notes "VREM-Proxy $TAG — Docker image ghcr.io/xdfkenny/vrem-proxy:${TAG#v} (linux/amd64 + linux/arm64, includes native Rust vrem-eew sidecar) and installer bundle."
           fi
-          gh release upload "$TAG" dist/gq-proxy-docker-*.tar.gz dist/gq-proxy-docker-*.tar.gz.sha256 --clobber
+          gh release upload "$TAG" dist/vrem-proxy-docker-*.tar.gz dist/vrem-proxy-docker-*.tar.gz.sha256 --clobber
       - uses: actions/upload-artifact@v4
         with:
-          name: gq-proxy-docker-bundle
+          name: vrem-proxy-docker-bundle
           path: dist/*

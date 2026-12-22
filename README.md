@@ -17,8 +17,8 @@ public GlobalQuake link ─┘             │
 
 - **Ingest** — public SeedLink servers, Raspberry Shake CAPS over WebSocket,
   FDSN station metadata, USGS and StationView catalogue feeds, an upstream
-  GlobalQuake server link, optional phone-node ingest and an optional E3WS
-  single-station sidecar.
+  GlobalQuake server link, optional phone-node ingest and a native Rust
+  single-station EEW sidecar (E3WS-inspired math, included in the Docker image).
 - **Detection engine** — a port of GlobalQuake 0.11's detection stack with
   numpy reference implementations and optional C accelerators. The test suite
   checks the detector sample-by-sample against reference traces and verifies
@@ -66,14 +66,14 @@ docker compose logs -f gqproxy
 #### Prebuilt release image
 
 Stable releases publish a multi-arch image (`linux/amd64` + `linux/arm64`) and
-an installer bundle (`gq-proxy-docker-<tag>.tar.gz`) on the GitHub releases page:
+an installer bundle (`vrem-proxy-docker-<tag>.tar.gz`) on the GitHub releases page:
 
 ```bash
-docker pull ghcr.io/xdfkenny/gq-proxy:latest
+docker pull ghcr.io/xdfkenny/vrem-proxy:latest
 ```
 
 Extract the release bundle and run `./install.sh`, or use the bundled
-`docker-compose.yml` with `GQPROXY_IMAGE=ghcr.io/xdfkenny/gq-proxy:<version>`.
+`docker-compose.yml` with `GQPROXY_IMAGE=ghcr.io/xdfkenny/vrem-proxy:<version>`.
 The bundle ships `config.docker.json`, `tools/discord_alerts.py`, `.env.example`
 and the compose file with the published ports already configured.
 
@@ -91,6 +91,27 @@ python tools/build_native.py
 
 Without them, the pure-Python/numpy fallbacks are used automatically.
 
+## Native Rust single-station EEW (`native/vrem_eew`)
+
+The release image also contains `vrem-eew`, a dependency-light Rust HTTP
+service implementing the same `/source` contract as `e3ws/e3ws_service.py`
+(`GET /health`, `POST /source`). It computes, from the 3 s after the P pick:
+Pd/PGV/PGA/τc/τp, 3-component polarization for back-azimuth, magnitude from
+τc, hypocentral distance from the shared PGA attenuation, and a geodesic
+epicentre. Magnitude is always marked `magnitude_uncalibrated` and depth
+`depth_assumed`; no Python ML runtime or 150 MB joblib models are needed.
+
+```bash
+cd native/vrem_eew
+cargo test --locked -- --nocapture   # includes the 72-case synthetic grid
+```
+
+Latest grid result: **72/72 = 100 % alert accuracy** (detected, |ΔM| ≤ 0.5 or
+large-M saturation ≥ 6.4, distance within 40 %, azimuth within 30°); strict
+magnitude 60/72; MAE M 0.153; MAE azimuth < 10°; relative distance error
+11.9 %. In the Docker image the `eew` service runs this binary on port 8799
+and `config.docker.json` points `e3ws.url` at `http://eew:8799`.
+
 ## Configuration
 
 `config.json` is loaded from the repository root (defaults are in
@@ -104,7 +125,7 @@ Without them, the pure-Python/numpy fallbacks are used automatically.
 | `inventory` | FDSN station metadata services used for station coordinates/sensitivity |
 | `raspberryshake` | CAPS WebSocket ingest, or set `"enabled": false` |
 | `usgs` | USGS + StationView archive feeds |
-| `e3ws` | Optional single-station sidecar (`e3ws/README.md`) |
+| `e3ws` | Single-station fast path. The Docker image enables the native Rust sidecar at `http://eew:8799`; the Python E3WS model sidecar (`e3ws/README.md`) remains available as an alternative. |
 | `phone` | Optional phone-node ingest |
 | `engine` | Log length, archive size, worker threads |
 
@@ -156,7 +177,8 @@ gqproxy/               proxy package
   _native/             optional compiled accelerators (built locally; not committed)
 native/                C accelerator sources
 tools/                 alert bridge, native build, ingest/simulation utilities
-e3ws/                  optional E3WS sidecar
+e3ws/                  optional Python E3WS sidecar
+native/                C accelerators and native Rust vrem_eew EEW service
 tests/                 standalone verification scripts and fixtures
 data/                  checked-in derived tables (travel table, geo polygon cache)
 config.json            local loopback configuration

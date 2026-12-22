@@ -6,7 +6,7 @@
 #   GQPROXY_DIR=/opt/gqproxy GQPROXY_HTTP_PORT=8720 ./install.sh
 set -euo pipefail
 
-IMAGE="${GQPROXY_IMAGE:-ghcr.io/xdfkenny/gq-proxy:latest}"
+IMAGE="${GQPROXY_IMAGE:-ghcr.io/xdfkenny/vrem-proxy:latest}"
 PORT="${GQPROXY_HTTP_PORT:-8720}"
 DIR="${GQPROXY_DIR:-gqproxy}"
 

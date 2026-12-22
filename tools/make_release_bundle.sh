@@ -11,7 +11,7 @@ SAFE_TAG="$(printf '%s' "$TAG" | tr '/' '-')"
 VERSION="${TAG#v}"
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
-PKG="$STAGE/gq-proxy-$SAFE_TAG"
+PKG="$STAGE/vrem-proxy-$SAFE_TAG"
 mkdir -p "$PKG/tools" "$OUT"
 
 cat > "$PKG/docker-compose.yml" <<'YAML'
@@ -23,7 +23,7 @@ x-logging: &default-logging
 
 services:
   gqproxy:
-    image: ${GQPROXY_IMAGE:-ghcr.io/xdfkenny/gq-proxy:latest}
+    image: ${GQPROXY_IMAGE:-ghcr.io/xdfkenny/vrem-proxy:latest}
     container_name: gqproxy
     restart: unless-stopped
     working_dir: /app
@@ -43,6 +43,9 @@ services:
       - PYTHONUNBUFFERED=1
       - PYTHONDONTWRITEBYTECODE=1
       - HOME=/tmp
+    depends_on:
+      eew:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8720/api/status', timeout=5).read()"]
       interval: 30s
@@ -51,8 +54,25 @@ services:
       start_period: 90s
     logging: *default-logging
 
+  eew:
+    image: ${GQPROXY_IMAGE:-ghcr.io/xdfkenny/vrem-proxy:latest}
+    container_name: vrem-eew
+    restart: unless-stopped
+    command: ["vrem-eew", "--host", "0.0.0.0", "--port", "8799"]
+    user: "1000:1000"
+    mem_limit: 512m
+    environment:
+      - RUST_BACKTRACE=1
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8799/health', timeout=5).read()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    logging: *default-logging
+
   alerts:
-    image: ${GQPROXY_IMAGE:-ghcr.io/xdfkenny/gq-proxy:latest}
+    image: ${GQPROXY_IMAGE:-ghcr.io/xdfkenny/vrem-proxy:latest}
     container_name: gqproxy-alerts
     restart: unless-stopped
     working_dir: /app
@@ -73,7 +93,7 @@ YAML
 
 cat > "$PKG/.env.example" <<EOF
 # Copy to .env and edit if needed.
-GQPROXY_IMAGE=ghcr.io/xdfkenny/gq-proxy:$VERSION
+GQPROXY_IMAGE=ghcr.io/xdfkenny/vrem-proxy:$VERSION
 GQPROXY_HTTP_PORT=8720
 GQPROXY_PHONE_PORT=8721
 GQPROXY_NATIVE_PORT=38000
@@ -88,7 +108,7 @@ cp README.md "$PKG/README.md"
 cp OPERATIONS.md "$PKG/OPERATIONS.md"
 
 cat > "$PKG/README.txt" <<EOF
-GQ-Proxy $TAG — Docker bundle
+VREM-Proxy (GQ-Proxy) $TAG — Docker bundle
 =============================
 
 Requirements: Docker Engine / Docker Desktop with the compose plugin.
@@ -107,7 +127,7 @@ Then:
   Phone ingest    ws://localhost:8721
   Discovery UDP   localhost:8730/udp
 
-Image: ghcr.io/xdfkenny/gq-proxy:$VERSION (linux/amd64 + linux/arm64)
+Image: ghcr.io/xdfkenny/vrem-proxy:$VERSION (linux/amd64 + linux/arm64)
 Data and stations are stored in ./data and ./stations.
 Config: ./config.docker.json (bind-mounted at /app/config.json).
 The optional Discord alert bridge is the 'alerts' service; configure the
@@ -115,7 +135,7 @@ webhook through the GQPROXY_DISCORD_WEBHOOK environment variable or
 ./data/discord_webhook.txt.
 EOF
 
-tar -czf "$OUT/gq-proxy-docker-$SAFE_TAG.tar.gz" -C "$STAGE" "gq-proxy-$SAFE_TAG"
-( cd "$OUT" && (shasum -a 256 "gq-proxy-docker-$SAFE_TAG.tar.gz" 2>/dev/null || sha256sum "gq-proxy-docker-$SAFE_TAG.tar.gz") ) \
-  > "$OUT/gq-proxy-docker-$SAFE_TAG.tar.gz.sha256"
-echo "$OUT/gq-proxy-docker-$SAFE_TAG.tar.gz"
+tar -czf "$OUT/vrem-proxy-docker-$SAFE_TAG.tar.gz" -C "$STAGE" "vrem-proxy-$SAFE_TAG"
+( cd "$OUT" && (shasum -a 256 "vrem-proxy-docker-$SAFE_TAG.tar.gz" 2>/dev/null || sha256sum "vrem-proxy-docker-$SAFE_TAG.tar.gz") ) \
+  > "$OUT/vrem-proxy-docker-$SAFE_TAG.tar.gz.sha256"
+echo "$OUT/vrem-proxy-docker-$SAFE_TAG.tar.gz"
