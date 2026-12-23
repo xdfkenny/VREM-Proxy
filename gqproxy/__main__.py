@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import math
 import os
 import re
 import signal
@@ -328,6 +329,14 @@ async def amain() -> None:
     def _api_status_json() -> bytes:
         return status_json(_api_status(), engine.archive.status_text())
 
+    def _finite(value, fallback: float = 0.0) -> float:
+        """Coerce a snapshot float to a JSON-safe finite value (inf/NaN poison the whole feed)."""
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return fallback
+        return number if math.isfinite(number) else fallback
+
     def _api_live_feed(since_rev: int) -> dict:
         """Browser/PWA equivalent of the Node Vite middleware's /__live_feed."""
         snap = engine.snapshot or {}
@@ -340,19 +349,19 @@ async def amain() -> None:
         clusters = []
         for cluster in snap.get("clusters") or []:
             clusters.append({
-                "uuid": str(cluster.uuid), "lat": float(cluster.anchor_lat),
-                "lon": float(cluster.anchor_lon), "level": int(cluster.level),
+                "uuid": str(cluster.uuid), "lat": _finite(cluster.anchor_lat),
+                "lon": _finite(cluster.anchor_lon), "level": int(cluster.level),
                 "updated_ms": now,
             })
         quakes = []
         for eq in snap.get("earthquakes") or []:
             info = engine.quake_info(eq)
             quakes.append({
-                "uuid": str(info.get("uuid", "")), "lat": info.get("lat"), "lon": info.get("lon"),
-                "depth": info.get("depth"), "origin": info.get("origin"), "magnitude": info.get("magnitude"),
-                "region": info.get("region") or "", "revision": info.get("revision"),
-                "last_update": info.get("last_update"), "max_pga": info.get("max_pga") or 0.0,
-                "source": getattr(eq, "source", "local"),
+                "uuid": str(info.get("uuid", "")), "lat": _finite(info.get("lat")), "lon": _finite(info.get("lon")),
+                "depth": _finite(info.get("depth")), "origin": _finite(info.get("origin")),
+                "magnitude": _finite(info.get("magnitude")), "region": info.get("region") or "",
+                "revision": info.get("revision"), "last_update": _finite(info.get("last_update")),
+                "max_pga": _finite(info.get("max_pga")), "source": getattr(eq, "source", "local"),
             })
         active = 0
         arr = []
@@ -361,13 +370,21 @@ async def amain() -> None:
                 idx = getattr(station, "index", None)
                 if idx is None or idx < 0 or idx >= len(ratio):
                     continue
-                has = bool(displayable[idx]) if displayable is not None and idx < len(displayable) else bool(ratio[idx] > 0)
+                lon = float(station.lon)
+                lat = float(station.lat)
+                if not (math.isfinite(lon) and math.isfinite(lat)):
+                    continue
+                raw_ratio = float(ratio[idx])
+                if not math.isfinite(raw_ratio):
+                    # A non-finite STA/LTA ratio (e.g. silence division) is an extreme
+                    # activation, not a serialization failure for the whole station list.
+                    raw_ratio = 1_000_000.0 if raw_ratio > 0 else 0.0
+                has = bool(displayable[idx]) if displayable is not None and idx < len(displayable) else bool(raw_ratio > 0)
                 if has:
                     active += 1
                 flags = (1 if event_mode is not None and event_mode[idx] else 0) | (2 if has else 0)
                 loc = f".{station.loc}" if station.loc else ""
-                arr.append([round(float(station.lon), 3), round(float(station.lat), 3),
-                            round(float(ratio[idx]) * 100) / 100, flags,
+                arr.append([round(lon, 3), round(lat, 3), round(raw_ratio * 100) / 100, flags,
                             f"{station.net}.{station.sta}{loc}"])
         out = {
             "connected": True, "host": "127.0.0.1", "port": 38000, "error": None,
